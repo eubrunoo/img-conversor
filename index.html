@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Forge | Conversor de sprites</title>
+
+    <style>
+        :root {
+            color-scheme: dark;
+            font-family: "Segoe UI", Arial, sans-serif;
+            background: #101015;
+            color: #f3f1f7;
+        }
+
+        * { box-sizing: border-box; }
+        body { margin: 0; }
+
+        main {
+            width: min(100% - 32px, 1000px);
+            margin: 40px auto;
+        }
+
+        h1 { margin: 0; font-size: clamp(2rem, 5vw, 3rem); }
+        h1 span { color: #b99aff; }
+        h2 { margin: 0 0 16px; font-size: 1.15rem; }
+
+        p, small {
+            color: #bcb8c8;
+            line-height: 1.5;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: minmax(250px, 1fr) minmax(0, 1.6fr);
+            gap: 18px;
+            align-items: start;
+            margin-top: 24px;
+        }
+
+        .panel {
+            min-width: 0;
+            padding: 22px;
+            border: 1px solid #37343e;
+            border-radius: 12px;
+            background: #1a191f;
+        }
+
+        label {
+            display: block;
+            margin: 16px 0 6px;
+            font-weight: 600;
+        }
+
+        input, select, textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #484450;
+            border-radius: 6px;
+            background: #111116;
+            color: #f3f1f7;
+            font: inherit;
+        }
+
+        input[type="range"] {
+            padding: 0;
+            accent-color: #b99aff;
+        }
+
+        input:disabled { opacity: 0.65; }
+        output { color: #c6acff; }
+
+        .dimensions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .stage {
+            height: 260px;
+            display: grid;
+            place-items: center;
+            padding: 12px;
+            border: 1px solid #37343e;
+            border-radius: 8px;
+            background: repeating-conic-gradient(
+                #272630 0 25%, #201f28 0 50%
+            ) 0 0 / 24px 24px;
+        }
+
+        canvas {
+            max-width: 100%;
+            image-rendering: pixelated;
+        }
+
+        .code-heading {
+            margin: 22px 0 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .code-heading h2 { margin: 0; }
+
+        button {
+            padding: 9px 18px;
+            border: 0;
+            border-radius: 6px;
+            background: #b99aff;
+            color: #1b112b;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        button:disabled { opacity: 0.5; cursor: default; }
+
+        textarea {
+            display: block;
+            min-height: 150px;
+            resize: vertical;
+            font: 14px/1.5 Consolas, monospace;
+        }
+
+        #status { min-height: 1.5em; margin-bottom: 0; }
+
+        @media (max-width: 680px) {
+            main { margin: 24px auto; }
+            .layout { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>Pixel <span>Forge</span></h1>
+        <p>Converta uma imagem PNG em um sprite para o MakeCode Arcade.</p>
+
+        <div class="layout">
+            <section class="panel">
+                <h2>Imagem e configurações</h2>
+
+                <label for="file">Envie o PNG do núcleo</label>
+                <input id="file" type="file" accept="image/png,.png">
+
+                <label for="size">Tamanho do sprite</label>
+                <select id="size">
+                    <option value="custom">Custom Size</option>
+                    <option value="16">16 × 16</option>
+                    <option value="32">32 × 32</option>
+                    <option value="64">64 × 64</option>
+                </select>
+
+                <div class="dimensions">
+                    <div>
+                        <label for="width">Largura</label>
+                        <input id="width" type="number" min="1" max="160" value="34">
+                    </div>
+                    <div>
+                        <label for="height">Altura</label>
+                        <input id="height" type="number" min="1" max="160" value="34">
+                    </div>
+                </div>
+
+                <label for="name">Nome do sprite</label>
+                <input id="name" type="text" value="core" spellcheck="false">
+
+                <label for="strength">
+                    Força do fundo transparente · <output id="percent">0%</output>
+                </label>
+                <input id="strength" type="range" min="0" max="100" value="0">
+                <small>
+                    Se o PNG já tiver transparência, deixe em 0%.
+                    Para remover um fundo de cor uniforme, aumente aos poucos.
+                </small>
+            </section>
+
+            <section class="panel">
+                <h2>Prévia do sprite</h2>
+                <div class="stage">
+                    <canvas id="preview" width="34" height="34"
+                            aria-label="Prévia da imagem convertida"></canvas>
+                </div>
+
+                <div class="code-heading">
+                    <h2>Código JavaScript</h2>
+                    <button id="copy" type="button" disabled>Copy</button>
+                </div>
+
+                <textarea id="code" readonly wrap="off" spellcheck="false"
+                          aria-label="Código para o MakeCode Arcade"
+                          placeholder="O código aparece aqui após o envio do PNG."></textarea>
+
+                <p id="status" role="status"></p>
+            </section>
+        </div>
+    </main>
+
+    <script>
+        const element = id => document.getElementById(id);
+
+        const fileInput = element("file");
+        const sizeInput = element("size");
+        const widthInput = element("width");
+        const heightInput = element("height");
+        const nameInput = element("name");
+        const strengthInput = element("strength");
+        const preview = element("preview");
+        const codeField = element("code");
+        const copyButton = element("copy");
+        const status = element("status");
+
+        const context = preview.getContext("2d", { willReadFrequently: true });
+
+        let sourceImage = null;
+        let uploadVersion = 0;
+
+        // No Arcade, "." representa transparência.
+        // Os outros 15 símbolos correspondem às cores da paleta padrão.
+        const paletteHex = [
+            null,      "ffffff", "ff2121", "ff93c4",
+            "ff8135",  "fff609", "249ca3", "78dc52",
+            "003fad",  "87f2ff", "8e2ec4", "a4839f",
+            "5c406c",  "e5cdc4", "91463d", "000000"
+        ];
+
+        const palette = paletteHex.map(hex => {
+            if (hex === null) return null;
+            return [0, 2, 4].map(start => parseInt(hex.slice(start, start + 2), 16));
+        });
+
+        function nearestColor(red, green, blue) {
+            let bestIndex = 1;
+            let bestDistance = Infinity;
+
+            for (let i = 1; i < palette.length; i++) {
+                const [r, g, b] = palette[i];
+                const distance = (red - r) ** 2
+                               + (green - g) ** 2
+                               + (blue - b) ** 2;
+
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    bestIndex = i;
+                }
+            }
+
+            return bestIndex;
+        }
+
+        function removeBackground(frame, strength) {
+            if (strength === 0) return;
+
+            const { width, height, data } = frame;
+            const total = width * height;
+
+            // Estima a cor do fundo a partir dos cantos opacos.
+            const corners = [0, width - 1, total - width, total - 1]
+                .filter(pixel => data[pixel * 4 + 3] >= 128);
+
+            if (corners.length === 0) return;
+
+            function colorDistance(a, b) {
+                return Math.hypot(
+                    data[a * 4]     - data[b * 4],
+                    data[a * 4 + 1] - data[b * 4 + 1],
+                    data[a * 4 + 2] - data[b * 4 + 2]
+                );
+            }
+
+            function similarCorners(pixel) {
+                return corners.filter(other => colorDistance(pixel, other) < 45).length;
+            }
+
+            let background = corners[0];
+            for (const corner of corners) {
+                if (similarCorners(corner) > similarCorners(background)) {
+                    background = corner;
+                }
+            }
+
+            const tolerance = strength / 100 * Math.sqrt(3 * 255 ** 2);
+            const visited = new Uint8Array(total);
+            const queue = [];
+
+            function visit(pixel) {
+                if (visited[pixel]) return;
+                visited[pixel] = 1;
+
+                const alpha = pixel * 4 + 3;
+                if (data[alpha] < 128 || colorDistance(pixel, background) <= tolerance) {
+                    data[alpha] = 0;
+                    queue.push(pixel);
+                }
+            }
+
+            // Começa pelas bordas e alcança apenas áreas conectadas ao fundo.
+            for (let x = 0; x < width; x++) {
+                visit(x);
+                visit((height - 1) * width + x);
+            }
+
+            for (let y = 0; y < height; y++) {
+                visit(y * width);
+                visit(y * width + width - 1);
+            }
+
+            for (let i = 0; i < queue.length; i++) {
+                const pixel = queue[i];
+                const x = pixel % width;
+                const y = Math.floor(pixel / width);
+
+                if (x > 0) visit(pixel - 1);
+                if (x < width - 1) visit(pixel + 1);
+                if (y > 0) visit(pixel - width);
+                if (y < height - 1) visit(pixel + width);
+            }
+        }
+
+        function clearResult(message = "") {
+            context.clearRect(0, 0, preview.width, preview.height);
+            codeField.value = "";
+            copyButton.disabled = true;
+            status.textContent = message;
+        }
+
+        function render() {
+            const strength = Number(strengthInput.value);
+            element("percent").textContent = strength + "%";
+
+            if (!sourceImage) return;
+
+            const width = widthInput.valueAsNumber;
+            const height = heightInput.valueAsNumber;
+            const name = nameInput.value.trim();
+
+            const validSize = [width, height].every(value =>
+                Number.isInteger(value) && value >= 1 && value <= 160
+            );
+
+            if (!validSize) {
+                clearResult("Use uma largura e uma altura entre 1 e 160 pixels.");
+                return;
+            }
+
+            if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name)) {
+                clearResult("Digite o nome da variável do sprite, por exemplo core.");
+                return;
+            }
+
+            preview.width = width;
+            preview.height = height;
+            preview.style.width = (210 * width / Math.max(width, height)) + "px";
+
+            // Preserva a proporção do PNG e centraliza o desenho no sprite.
+            const scale = Math.min(
+                width / sourceImage.naturalWidth,
+                height / sourceImage.naturalHeight
+            );
+
+            const drawWidth = Math.max(1, Math.round(sourceImage.naturalWidth * scale));
+            const drawHeight = Math.max(1, Math.round(sourceImage.naturalHeight * scale));
+
+            context.drawImage(sourceImage, 0, 0, drawWidth, drawHeight);
+
+            const image = context.getImageData(0, 0, drawWidth, drawHeight);
+            removeBackground(image, strength);
+
+            context.clearRect(0, 0, width, height);
+            context.putImageData(
+                image,
+                Math.floor((width - drawWidth) / 2),
+                Math.floor((height - drawHeight) / 2)
+            );
+
+            const frame = context.getImageData(0, 0, width, height);
+            const data = frame.data;
+            const rows = [];
+
+            for (let y = 0; y < height; y++) {
+                const row = [];
+
+                for (let x = 0; x < width; x++) {
+                    const i = (y * width + x) * 4;
+
+                    if (data[i + 3] < 128) {
+                        data[i + 3] = 0;
+                        row.push(".");
+                        continue;
+                    }
+
+                    const index = nearestColor(data[i], data[i + 1], data[i + 2]);
+                    const [r, g, b] = palette[index];
+
+                    data.set([r, g, b, 255], i);
+                    row.push(index.toString(16));
+                }
+
+                rows.push("    " + row.join(" "));
+            }
+
+            context.putImageData(frame, 0, 0);
+
+            // Este é o texto que o botão Copy envia para a área de transferência.
+            codeField.value = name + ".setImage(img`\n" + rows.join("\n") + "\n    `)";
+            copyButton.disabled = false;
+            status.textContent = `Sprite de ${width} × ${height} pronto para copiar.`;
+        }
+
+        fileInput.addEventListener("change", async () => {
+            const version = ++uploadVersion;
+            const file = fileInput.files[0];
+
+            sourceImage = null;
+            clearResult();
+            if (!file) return;
+
+            let url;
+
+            try {
+                const signature = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+
+                if (signature.join(",") !== "137,80,78,71,13,10,26,10") {
+                    throw new Error("Escolha uma imagem no formato PNG.");
+                }
+
+                url = URL.createObjectURL(file);
+                const image = new Image();
+                image.src = url;
+                await image.decode();
+
+                if (version !== uploadVersion) return;
+                sourceImage = image;
+                render();
+            } catch (error) {
+                if (version === uploadVersion) {
+                    clearResult(
+                        error.message === "Escolha uma imagem no formato PNG."
+                            ? error.message
+                            : "Não foi possível abrir a imagem. Experimente outro PNG."
+                    );
+                }
+            } finally {
+                if (url) URL.revokeObjectURL(url);
+            }
+        });
+
+        sizeInput.addEventListener("change", () => {
+            const custom = sizeInput.value === "custom";
+
+            widthInput.disabled = !custom;
+            heightInput.disabled = !custom;
+
+            if (!custom) {
+                widthInput.value = sizeInput.value;
+                heightInput.value = sizeInput.value;
+            }
+
+            render();
+        });
+
+        for (const input of [widthInput, heightInput, nameInput, strengthInput]) {
+            input.addEventListener("input", render);
+        }
+
+        copyButton.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(codeField.value);
+            } catch {
+                // Alguns navegadores limitam a cópia ao abrir um arquivo local.
+                codeField.focus();
+                codeField.select();
+
+                let copied = false;
+                try {
+                    copied = document.execCommand("copy");
+                } catch {
+                    copied = false;
+                }
+
+                if (!copied) {
+                    status.textContent = "Código selecionado. Pressione Ctrl+C para copiar.";
+                    return;
+                }
+            }
+
+            status.textContent = "Copiado! Cole na aba JavaScript do MakeCode Arcade.";
+        });
+    </script>
+</body>
+</html>
